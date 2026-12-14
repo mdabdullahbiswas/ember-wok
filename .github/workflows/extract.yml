@@ -1,0 +1,49 @@
+name: Extract site zip (temporary)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract ember-wok.zip to repository root
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f ember-wok.zip
+          rm -rf .extract-tmp
+          mkdir -p .extract-tmp
+          unzip -q -o ember-wok.zip -d .extract-tmp
+          python3 - <<'PY'
+          import pathlib, shutil
+          root = pathlib.Path('.extract-tmp')
+          candidates = [p for p in root.rglob('index.html') if '__MACOSX' not in p.parts]
+          if not candidates:
+              raise SystemExit('No index.html found in ember-wok.zip')
+          candidates.sort(key=lambda p: (len(p.parts), str(p)))
+          src = candidates[0].parent
+          print('Using site root:', src)
+          for item in src.iterdir():
+              if item.name in {'.git', '.github'}:
+                  continue
+              dest = pathlib.Path(item.name)
+              if item.is_dir() and not item.is_symlink():
+                  shutil.copytree(item, dest, dirs_exist_ok=True)
+              else:
+                  shutil.copy2(item, dest)
+          PY
+          rm -rf .extract-tmp ember-wok.zip .github/workflows/extract.yml
+          test -f index.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git commit -m "Extract ember-wok.zip to root"
+          git push
